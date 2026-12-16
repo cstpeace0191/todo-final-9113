@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.12"]
+        python: ["3.12", "3.14"]   # 앱이 PEP 695 문법(def f[T]) 사용 → 3.11 불가. 3.14 = 운영 이미지 버전
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
