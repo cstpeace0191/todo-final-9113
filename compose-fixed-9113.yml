@@ -1,0 +1,35 @@
+# Q2-2 수정본 (학번 9113)
+# 실행 전: export AR_IMAGE=asia-northeast3-docker.pkg.dev/ssu-agent-vertex-12345/suntaechung-repo/todo-gemini-agent-final
+name: todo-9113
+services:
+  backend:
+    # (결함 2,3) AR_IMAGE 필수 지정, 존재하는 태그(final-9113) 사용
+    image: ${AR_IMAGE:?AR_IMAGE 환경변수를 설정하세요}:final-9113
+    # (결함 5) 호스트 8080 -> 컨테이너 3000 고정 매핑
+    ports:
+      - "8080:3000"
+    # (결함 6,7) 앱은 PostgreSQL 만 지원: POSTGRES_* 변수, 서비스명(postgres)으로 접속, 비밀번호 일치
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: todos
+    # (결함 4) depends_on 의 service_healthy 는 대상에 healthcheck 가 있어야 동작
+    depends_on:
+      postgres:
+        condition: service_healthy
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: todos
+    volumes:
+      - todo-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d todos"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+# (결함 1) 서비스가 사용하는 named volume 은 최상위 volumes 에 선언해야 함
+volumes:
+  todo-postgres-data:

@@ -1,0 +1,65 @@
+# Q3-1 최종 수정본 (학번 9113)  namespace=todo-9113, MY_REPLICAS=1
+apiVersion: v1
+kind: Secret
+metadata:
+  name: todo-agent-secret
+  namespace: todo-9113
+  labels:
+    app: todo-backend
+    student-id: "9113"
+type: Opaque
+stringData:
+  API_KEY: "dummy-key"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: todo-backend
+  namespace: todo-9113
+  labels:
+    app: todo-backend
+    student-id: "9113"
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: todo-backend
+  template:
+    metadata:
+      labels:
+        app: todo-backend
+        student-id: "9113"
+    spec:
+      containers:
+        - name: backend
+          # 문제 2 의 Index Digest 로 고정 (태그 final-9113 -> sha256:225a5b0d...)
+          image: asia-northeast3-docker.pkg.dev/ssu-agent-vertex-12345/suntaechung-repo/todo-gemini-agent-final@sha256:225a5b0dec96d32866bb33afb87ad43fda6de82896112b5f377bdf4a3e6efd5e
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: todo-agent-secret
+                  key: API_KEY
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
+          startupProbe:
+            httpGet: { path: /api/greeting, port: http }
+            periodSeconds: 3
+            failureThreshold: 20
+          readinessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /api/greeting, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
