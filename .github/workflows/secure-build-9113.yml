@@ -1,0 +1,99 @@
+name: secure-build
+
+on:
+  pull_request:                       # pull_request_target 아님: 포크 PR 코드가 비밀·쓰기 토큰 없이 실행됨
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 0 * * 1"               # cron 은 UTC. 월요일 00:00 UTC = 월요일 09:00 KST
+  workflow_dispatch:
+
+permissions: {}                        # 기본 전부 거부, 필요한 권한은 job 단위로만 부여
+
+concurrency:
+  group: secure-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (pytest)
+    runs-on: ubuntu-latest             # self-hosted 아님: 매 실행마다 새 VM
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install and test
+        working-directory: backend
+        run: |
+          pip install -r requirements.txt
+          python -m pytest
+
+  build:
+    name: Build and push image
+    needs: test                        # job 이름과 일치 (원본은 tests 로 오타)
+    if: github.event_name != 'pull_request'   # PR 에서는 이미지를 게시하지 않음
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write                  # ghcr.io push
+      id-token: write                  # GCP Workload Identity Federation (키 파일 없음)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compute image names
+        id: names
+        env:                           # 값은 env 로만 전달: ${{ }} 를 셸 스크립트에 직접 넣지 않음
+          OWNER: ${{ github.repository_owner }}
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          AR_REPO: ${{ vars.GCP_AR_REPO }}
+        run: |
+          echo "ghcr=ghcr.io/${OWNER,,}/todo-gemini-agent-final" >> "$GITHUB_OUTPUT"
+          echo "ar=asia-northeast3-docker.pkg.dev/${PROJECT}/${AR_REPO}/todo-gemini-agent-final" >> "$GITHUB_OUTPUT"
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        id: gcp
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: asia-northeast3-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.gcp.outputs.access_token }}
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: push
+        with:
+          context: .
+          file: Dockerfile-9113
+          platforms: linux/amd64
+          push: true
+          provenance: mode=max
+          tags: |
+            ${{ steps.names.outputs.ghcr }}:${{ github.sha }}
+            ${{ steps.names.outputs.ar }}:${{ github.sha }}
+
+      - name: Show digest
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: echo "image digest = ${DIGEST}"
