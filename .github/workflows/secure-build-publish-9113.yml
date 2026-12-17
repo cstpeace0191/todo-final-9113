@@ -1,4 +1,4 @@
-name: secure-build
+name: secure-build-publish
 
 on:
   pull_request:                       # pull_request_target 아님: 포크 PR 코드가 비밀·쓰기 토큰 없이 실행됨
@@ -12,7 +12,7 @@ on:
 permissions: {}                        # 기본 전부 거부, 필요한 권한은 job 단위로만 부여
 
 concurrency:
-  group: secure-build-${{ github.ref }}
+  group: secure-build-publish-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
